@@ -69,7 +69,7 @@ async function listarEquipos() {
     include: incluirReparaciones,
   });
 
-  return equipos.map(presentarEquipo);
+  return equipos.map((equipo) => presentarEquipo(equipo));
 }
 
 async function crearEquipo(datos) {
@@ -140,7 +140,7 @@ async function iniciarReparacion(id) {
 
     const equipoActualizado = await tx.equipo.update({
       where: { id },
-      data: { estado: EstadoEquipo.EN_REPARACION, kitId: null },
+      data: { estado: EstadoEquipo.EN_REPARACION, kitId: null },// saca del kit
       include: incluirReparaciones,
     });
 
