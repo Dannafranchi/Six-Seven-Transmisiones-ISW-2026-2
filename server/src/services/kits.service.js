@@ -32,7 +32,12 @@ function errorConEstado(statusCode, message) {
 }
 
 function presentarKit(kit) {
-  const equiposDisponibles = (kit.equipos ?? []).filter(
+  const equipos = (kit.equipos ?? []).map((equipo) => ({
+    ...equipo,
+    precioCompra: Number(equipo.precioCompra),
+  }));
+
+  const equiposDisponibles = equipos.filter(
     (equipo) =>
       equipo.estado === EstadoEquipo.BUENO && equipo.archivadoAt === null,
   );
@@ -40,6 +45,7 @@ function presentarKit(kit) {
 
   return {
     ...kit,
+    equipos,
     completo: tiposRequeridos.every((tipo) => tiposDisponibles.has(tipo)),
   };
 }
