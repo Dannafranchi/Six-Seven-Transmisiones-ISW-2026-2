@@ -1,3 +1,5 @@
+import { obtenerToken, cerrarSesion } from '../utils/sesion';
+
 const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
 export function apiUrl(path = '') {
@@ -10,16 +12,23 @@ export function apiUrl(path = '') {
 }
 
 export async function apiFetch(path, options = {}) {
+    const { headers = { 'Content-Type': 'application/json' }, ...resto } = options;
+    const token = obtenerToken();
+
     const res = await fetch(apiUrl(path), {
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        ...options,
+        ...resto,
+        headers: token ? { ...headers, Authorization: `Bearer ${token}` } : headers,
     });
+
+    if (res.status === 401 && token) {
+        cerrarSesion();
+        window.location.assign('/login');
+    }
+
     if (!res.ok) {
         const respuesta = await res.json();
         throw new Error(
-            respuesta.error || `Error en la solicitud a ${path}: ${res.status} ${res.statusText}`
+            respuesta.message || respuesta.error || `Error en la solicitud a ${path}: ${res.status} ${res.statusText}`
         );
     }
     return res.status === 204 ? null : res.json();
