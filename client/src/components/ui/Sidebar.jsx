@@ -1,15 +1,19 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Menu } from 'antd';
+import { Button, Menu } from 'antd';
 import { 
   CircleDollarSign, PieChart,
   Calendar, Package, Handshake, Users, 
-  Home, Monitor, Trash2, Tag, UserCheck, CreditCard, Receipt, Boxes
+  Home, Monitor, Trash2, Tag, UserCheck, CreditCard, Receipt, Boxes, LogOut
 } from 'lucide-react';
+import { obtenerUsuario, cerrarSesion } from '../../utils/sesion';
+
+const nombresRol = { ADMINISTRADOR: 'Administrador', CONTADOR: 'Contador', TECNICO: 'Técnico' };
 
 const Sidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const usuario = obtenerUsuario();
 
   const menuItems = [
     {
@@ -66,6 +70,11 @@ const Sidebar = () => {
     navigate(e.key);
   };
 
+  const salir = () => {
+    cerrarSesion();
+    navigate('/login', { replace: true });
+  };
+
   return (
     <div style={{ width: '256px', minWidth: '256px' }} className="h-screen bg-[#f4f6f8] border-r border-gray-200 flex flex-col">
     <div className="p-5">
@@ -90,6 +99,13 @@ const Sidebar = () => {
           expandIcon={<span />} 
           style={{ borderRight: 'none', background: 'transparent' }} 
         />
+      </div>
+
+      <div style={{ padding: 16, borderTop: '1px solid #e5e7eb' }}>
+        <div style={{ fontWeight: 600 }}>{usuario?.name}</div>
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 8 }}>{nombresRol[usuario?.rol]}</div>
+        <Button block icon={<LogOut size={16} />} onClick={salir}>Cerrar sesión
+        </Button>
       </div>
     </div>
   );
