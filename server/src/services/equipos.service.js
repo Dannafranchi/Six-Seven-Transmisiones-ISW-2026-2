@@ -40,26 +40,40 @@ function errorConEstado(statusCode, message) {
   return error;
 }
 
-async function registrarInhabilitacion(tx, equipo, fecha) {
-  const costosReparaciones = await tx.reparacionEquipo.aggregate({
-    where: { equipoId: equipo.id },
-    _sum: { costo: true },
-  });
-  const precioCompra = equipo.precioCompra.toFixed(0);
-  const costoReparaciones = costosReparaciones._sum.costo?.toFixed(0) ?? '0';
-  const montoPerdida = (
-    BigInt(precioCompra) + BigInt(costoReparaciones)
-  ).toString();
-
-  await tx.inhabilitacionEquipo.create({
-    data: {
-      equipoId: equipo.id,
-      fecha,
-      precioCompra,
-      costoReparaciones,
-      montoPerdida,
+function buscarEquipoActivo(id) {
+  return prisma.equipo.findFirst({
+    where: { id, archivadoAt: null },
+    select: {
+      id: true,
+      estado: true,
+      precioCompra: true,
+      kit: { select: { id: true, nombre: true } },
+      reparaciones: {
+        orderBy: { fechaInicio: 'desc' },
+        select: { id: true, fechaFin: true, costo: true },
+      },
     },
   });
+}
+
+function buscarReparacionAbierta(equipo) {
+  return equipo.reparaciones.find((reparacion) => reparacion.fechaFin === null);
+}
+
+function armarInhabilitacion(equipo, fecha, costoUltimaReparacion = 0) {
+  const costosAnteriores = equipo.reparaciones.reduce(
+    (total, reparacion) => total + BigInt(reparacion.costo?.toFixed(0) ?? '0'),
+    0n,
+  );
+  const precioCompra = BigInt(equipo.precioCompra.toFixed(0));
+  const costoReparaciones = costosAnteriores + BigInt(costoUltimaReparacion);
+
+  return {
+    fecha,
+    precioCompra: precioCompra.toString(),
+    costoReparaciones: costoReparaciones.toString(),
+    montoPerdida: (precioCompra + costoReparaciones).toString(),
+  };
 }
 
 async function listarEquipos() {
@@ -88,8 +102,11 @@ async function crearEquipo(datos) {
 }
 
 async function actualizarEquipo(id, datos) {
-  const resultado = await prisma.equipo.updateMany({
-    where: { id, archivadoAt: null },
+  const equipo = await buscarEquipoActivo(id);
+  if (!equipo) return null;
+
+  const equipoActualizado = await prisma.equipo.update({
+    where: { id },
     data: {
       nombre: datos.nombre,
       modelo: datos.modelo,
@@ -97,188 +114,127 @@ async function actualizarEquipo(id, datos) {
       precioCompra: String(datos.precioCompra),
       tipo: datos.tipo,
     },
-  });
-
-  if (resultado.count === 0) return null;
-
-  const equipo = await prisma.equipo.findUnique({
-    where: { id },
     include: incluirReparaciones,
   });
 
-  return equipo ? presentarEquipo(equipo) : null;
+  return presentarEquipo(equipoActualizado);
 }
 
 async function iniciarReparacion(id) {
-  return prisma.$transaction(async (tx) => {
-    const equipo = await tx.equipo.findFirst({
-      where: { id, archivadoAt: null },
-      select: {
-        id: true,
-        estado: true,
-        kit: { select: { id: true, nombre: true } },
-      },
-    });
+  const equipo = await buscarEquipoActivo(id);
+  if (!equipo) return null;
 
-    if (!equipo) return null;
+  if (equipo.estado === EstadoEquipo.EN_REPARACION || buscarReparacionAbierta(equipo)) {
+    throw errorConEstado(409, 'El equipo ya tiene una reparación abierta.');
+  }
 
-    const reparacionAbierta = await tx.reparacionEquipo.findFirst({
-      where: { equipoId: id, fechaFin: null },
-      select: { id: true },
-    });
-
-    if (equipo.estado === EstadoEquipo.EN_REPARACION || reparacionAbierta) {
-      throw errorConEstado(409, 'El equipo ya tiene una reparación abierta.');
-    }
-
-    await tx.reparacionEquipo.create({
-      data: {
-        equipoId: id,
-        fechaInicio: new Date(),
-      },
-    });
-
-    const equipoActualizado = await tx.equipo.update({
-      where: { id },
-      data: { estado: EstadoEquipo.EN_REPARACION, kitId: null },// saca del kit
-      include: incluirReparaciones,
-    });
-
-    return presentarEquipo(equipoActualizado, equipo.kit);
+  const equipoActualizado = await prisma.equipo.update({
+    where: { id },
+    data: {
+      estado: EstadoEquipo.EN_REPARACION,
+      kitId: null, // saca del kit
+      reparaciones: { create: { fechaInicio: new Date() } },
+    },
+    include: incluirReparaciones,
   });
+
+  return presentarEquipo(equipoActualizado, equipo.kit);
 }
 
 async function cerrarReparacion(id, datos) {
-  return prisma.$transaction(async (tx) => {
-    const equipo = await tx.equipo.findFirst({
-      where: { id, archivadoAt: null },
-      select: {
-        id: true,
-        estado: true,
-        precioCompra: true,
-        kit: { select: { id: true, nombre: true } },
+  const equipo = await buscarEquipoActivo(id);
+  if (!equipo) return null;
+
+  const reparacionAbierta = buscarReparacionAbierta(equipo);
+  if (!reparacionAbierta || equipo.estado !== EstadoEquipo.EN_REPARACION) {
+    throw errorConEstado(409, 'El equipo no tiene una reparación abierta.');
+  }
+
+  const fechaFin = new Date();
+  const quedaBueno = datos.estadoFinal === EstadoEquipo.BUENO;
+  const quedaInhabilitado = datos.estadoFinal === EstadoEquipo.INHABILITADO;
+
+  const equipoActualizado = await prisma.equipo.update({
+    where: { id },
+    data: {
+      estado: datos.estadoFinal,
+      reparaciones: {
+        update: {
+          where: { id: reparacionAbierta.id },
+          data: { fechaFin, costo: String(datos.costo) },
+        },
       },
-    });
-
-    if (!equipo) return null;
-
-    const reparacion = await tx.reparacionEquipo.findFirst({
-      where: { equipoId: id, fechaFin: null },
-      orderBy: { fechaInicio: 'desc' },
-    });
-
-    if (!reparacion || equipo.estado !== EstadoEquipo.EN_REPARACION) {
-      throw errorConEstado(409, 'El equipo no tiene una reparación abierta.');
-    }
-
-    const fechaFin = new Date();
-    await tx.reparacionEquipo.update({
-      where: { id: reparacion.id },
-      data: {
-        fechaFin,
-        costo: String(datos.costo),
-      },
-    });
-
-    const equipoActualizado = await tx.equipo.update({
-      where: { id },
-      data: {
-        estado: datos.estadoFinal,
-        ...(datos.estadoFinal === EstadoEquipo.BUENO ? {} : { kitId: null }),
-      },
-      include: incluirReparaciones,
-    });
-
-    if (datos.estadoFinal === EstadoEquipo.INHABILITADO) {
-      await registrarInhabilitacion(tx, equipo, fechaFin);
-    }
-
-    return presentarEquipo(
-      equipoActualizado,
-      datos.estadoFinal === EstadoEquipo.BUENO ? null : equipo.kit,
-    );
+      ...(quedaBueno ? {} : { kitId: null }),
+      ...(quedaInhabilitado
+        ? { inhabilitaciones: { create: armarInhabilitacion(equipo, fechaFin, datos.costo) } }
+        : {}),
+    },
+    include: incluirReparaciones,
   });
+
+  return presentarEquipo(equipoActualizado, quedaBueno ? null : equipo.kit);
 }
 
 async function archivarEquipo(id) {
-  return prisma.$transaction(async (tx) => {
-    const equipo = await tx.equipo.findFirst({
-      where: { id, archivadoAt: null },
-      select: { id: true, estado: true },
-    });
+  const equipo = await buscarEquipoActivo(id);
+  if (!equipo) return false;
 
-    if (!equipo) return false;
+  if (equipo.estado === EstadoEquipo.EN_REPARACION || buscarReparacionAbierta(equipo)) {
+    throw errorConEstado(409, 'Primero debes cerrar la reparación del equipo.');
+  }
 
-    const reparacionAbierta = await tx.reparacionEquipo.findFirst({
-      where: { equipoId: id, fechaFin: null },
-      select: { id: true },
-    });
-
-    if (equipo.estado === EstadoEquipo.EN_REPARACION || reparacionAbierta) {
-      throw errorConEstado(409, 'Primero debes cerrar la reparación del equipo.');
-    }
-
-    const resultado = await tx.equipo.updateMany({
-      where: { id, archivadoAt: null },
-      data: { archivadoAt: new Date(), kitId: null },
-    });
-
-    return resultado.count > 0;
+  await prisma.equipo.update({
+    where: { id },
+    data: { archivadoAt: new Date(), kitId: null },
   });
+
+  return true;
+}
+
+const estadosDirectos = [EstadoEquipo.BUENO, EstadoEquipo.INHABILITADO];
+
+async function inhabilitarEquipo(equipo) {
+  const actualizado = await prisma.equipo.update({
+    where: { id: equipo.id },
+    data: {
+      estado: EstadoEquipo.INHABILITADO,
+      kitId: null,
+      inhabilitaciones: { create: armarInhabilitacion(equipo, new Date()) },
+    },
+    include: incluirReparaciones,
+  });
+
+  return presentarEquipo(actualizado, equipo.kit);
+}
+
+async function habilitarEquipo(equipo) {
+  const actualizado = await prisma.equipo.update({
+    where: { id: equipo.id },
+    data: { estado: EstadoEquipo.BUENO },
+    include: incluirReparaciones,
+  });
+
+  return presentarEquipo(actualizado);
 }
 
 async function cambiarEstadoDirecto(id, estadoNuevo) {
-  return prisma.$transaction(async (tx) => {
-    const equipo = await tx.equipo.findFirst({
-      where: { id, archivadoAt: null },
-      select: {
-        id: true,
-        estado: true,
-        precioCompra: true,
-        kit: { select: { id: true, nombre: true } },
-      },
-    });
+  const equipo = await buscarEquipoActivo(id);
+  if (!equipo) return null;
 
-    if (!equipo) return null;
+  if (equipo.estado === EstadoEquipo.EN_REPARACION || buscarReparacionAbierta(equipo)) {
+    throw errorConEstado(409, 'Primero debes cerrar la reparación abierta.');
+  }
 
-    const reparacionAbierta = await tx.reparacionEquipo.findFirst({
-      where: { equipoId: id, fechaFin: null },
-      select: { id: true },
-    });
+  const cambioPermitido =
+    estadosDirectos.includes(estadoNuevo) && estadoNuevo !== equipo.estado;
 
-    if (equipo.estado === EstadoEquipo.EN_REPARACION || reparacionAbierta) {
-      throw errorConEstado(409, 'Primero debes cerrar la reparación abierta.');
-    }
+  if (!cambioPermitido) {
+    throw errorConEstado(409, 'Ese cambio de estado no está permitido directamente.');
+  }
 
-    const transicionPermitida =
-      (equipo.estado === EstadoEquipo.BUENO &&
-        estadoNuevo === EstadoEquipo.INHABILITADO) ||
-      (equipo.estado === EstadoEquipo.INHABILITADO &&
-        estadoNuevo === EstadoEquipo.BUENO);
+  if (estadoNuevo === EstadoEquipo.INHABILITADO) return inhabilitarEquipo(equipo);
 
-    if (!transicionPermitida) {
-      throw errorConEstado(409, 'Ese cambio de estado no está permitido directamente.');
-    }
-
-    const fechaCambioEstado = new Date();
-    const actualizado = await tx.equipo.update({
-      where: { id },
-      data: {
-        estado: estadoNuevo,
-        ...(estadoNuevo === EstadoEquipo.BUENO ? {} : { kitId: null }),
-      },
-      include: incluirReparaciones,
-    });
-
-    if (estadoNuevo === EstadoEquipo.INHABILITADO) {
-      await registrarInhabilitacion(tx, equipo, fechaCambioEstado);
-    }
-
-    return presentarEquipo(
-      actualizado,
-      estadoNuevo === EstadoEquipo.BUENO ? null : equipo.kit,
-    );
-  });
+  return habilitarEquipo(equipo);
 }
 
 module.exports = {
