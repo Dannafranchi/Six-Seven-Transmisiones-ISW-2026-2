@@ -16,7 +16,7 @@ import PageHeader from '../components/ui/PageHeader';
 import { obtenerResumen } from '../services/resumen.api';
 import { obtenerEquipos } from '../services/equipos.api';
 import { obtenerKits } from '../services/kits.api';
-import { formatearPesos } from '../components/resumen/estadoResultados';
+import { calcularEgresos, formatearPesos } from '../components/resumen/estadoResultados';
 
 dayjs.locale('es');
 
@@ -301,8 +301,8 @@ const Inicio = () => {
                   <strong>{formatearPesos(resumen.ingresos.total)}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography.Text type="secondary">Costos y gastos</Typography.Text>
-                  <strong>{formatearPesos(resumen.costos.total + resumen.gastosGenerales.total)}</strong>
+                  <Typography.Text type="secondary">Costos, gastos y pérdidas</Typography.Text>
+                  <strong>{formatearPesos(calcularEgresos(resumen))}</strong>
                 </div>
                 <div
                   style={{

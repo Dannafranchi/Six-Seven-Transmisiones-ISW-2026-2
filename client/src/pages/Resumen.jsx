@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import { Alert, Button, Card, Col, DatePicker, Row, Spin, Statistic, Table, Typography } from 'antd';
+import { Alert, Button, Card, Col, DatePicker, Row, Spin, Statistic, Table, Tag, Typography } from 'antd';
 import { FileDown } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader';
 import { obtenerResumen } from '../services/resumen.api';
-import { armarEstadoResultados, formatearPesos } from '../components/resumen/estadoResultados';
+import {
+  armarEstadoResultados,
+  calcularEgresos,
+  etiquetasMotivoPerdida,
+  formatearPesos,
+} from '../components/resumen/estadoResultados';
 import { exportarResumenPdf } from '../components/resumen/exportarResumenPdf';
 
 const VERDE = '#389e0d';
@@ -12,6 +17,9 @@ const ROJO = '#cf1322';
 
 const formatoMes = new Intl.DateTimeFormat('es-CL', { month: 'long', year: 'numeric' });
 const formatoFecha = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC' });
+const formatoFechaChile = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago' });
+
+const coloresMotivo = { INHABILITADO: 'red', REPARACION: 'orange' };
 
 const colorSegunSigno = (valor) => (valor < 0 ? ROJO : VERDE);
 
@@ -65,6 +73,23 @@ const columnas = [
       <span style={{ color: colorSegunSigno(ganancia), fontWeight: 600 }}>{formatearPesos(ganancia)}</span>
     ),
   },
+];
+
+const columnasPerdidas = [
+  { title: 'Equipo', dataIndex: 'equipo', key: 'equipo' },
+  {
+    title: 'Motivo',
+    dataIndex: 'motivo',
+    key: 'motivo',
+    render: (motivo) => <Tag color={coloresMotivo[motivo]}>{etiquetasMotivoPerdida[motivo]}</Tag>,
+  },
+  {
+    title: 'Fecha',
+    dataIndex: 'fecha',
+    key: 'fecha',
+    render: (fecha) => formatoFechaChile.format(new Date(fecha)),
+  },
+  { title: 'Monto', dataIndex: 'monto', key: 'monto', align: 'right', render: formatearPesos },
 ];
 
 const Tarjeta = ({ titulo, valor, ayuda, color }) => (
@@ -141,9 +166,9 @@ const Resumen = () => {
             </Col>
             <Col xs={24} md={12} xl={6}>
               <Tarjeta
-                titulo="Costos y gastos"
-                valor={formatearPesos(resumen.costos.total + resumen.gastosGenerales.total)}
-                ayuda="Transmisiones, personal y gastos generales"
+                titulo="Costos, gastos y pérdidas"
+                valor={formatearPesos(calcularEgresos(resumen))}
+                ayuda="Transmisiones, personal, gastos generales e inventario"
               />
             </Col>
             <Col xs={24} md={12} xl={6}>
@@ -151,7 +176,7 @@ const Resumen = () => {
                 titulo="Utilidad del mes"
                 valor={formatearPesos(resumen.utilidad)}
                 color={colorSegunSigno(resumen.utilidad)}
-                ayuda="Ingresos − costos y gastos"
+                ayuda="Ingresos − costos, gastos y pérdidas"
               />
             </Col>
             <Col xs={24} md={12} xl={6}>
@@ -216,6 +241,23 @@ const Resumen = () => {
                     )
                   }
                 />
+              </Card>
+
+              <Card
+                style={{ marginTop: 16 }}
+                title="Pérdidas de inventario"
+                extra={<Typography.Text type="secondary">{formatearPesos(resumen.perdidas.total)}</Typography.Text>}
+              >
+                <Table
+                  rowKey="id"
+                  columns={columnasPerdidas}
+                  dataSource={resumen.perdidas.detalle}
+                  pagination={{ pageSize: 5 }}
+                  locale={{ emptyText: 'No hubo pérdidas de inventario este mes' }}
+                />
+                <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 12 }}>
+                  Equipo inhabilitado: se cuenta su precio de compra. Reparación: se cuenta su costo en el mes en que se cerró.
+                </Typography.Text>
               </Card>
 
               {resumen.canjes.cantidad > 0 && (

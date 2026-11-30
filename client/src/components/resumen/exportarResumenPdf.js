@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import dayjs from 'dayjs';
-import { armarEstadoResultados, formatearPesos } from './estadoResultados';
+import { armarEstadoResultados, calcularEgresos, etiquetasMotivoPerdida, formatearPesos } from './estadoResultados';
 
 const MARGEN = 15;
 const VERDE = [56, 158, 13];
@@ -10,6 +10,7 @@ const GRIS = [110, 110, 110];
 
 const formatoMes = new Intl.DateTimeFormat('es-CL', { month: 'long', year: 'numeric' });
 const formatoFecha = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC' });
+const formatoFechaChile = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago' });
 
 const colorSegunSigno = (valor) => (valor < 0 ? ROJO : VERDE);
 
@@ -77,11 +78,11 @@ export function exportarResumenPdf(resumen) {
   autoTable(doc, {
     startY: 34,
     theme: 'grid',
-    head: [['Ingresos', 'Costos y gastos', 'Utilidad', 'Margen']],
+    head: [['Ingresos', 'Costos, gastos y pérdidas', 'Utilidad', 'Margen']],
     body: [
       [
         formatearPesos(resumen.ingresos.total),
-        formatearPesos(resumen.costos.total + resumen.gastosGenerales.total),
+        formatearPesos(calcularEgresos(resumen)),
         { content: formatearPesos(resumen.utilidad), styles: { textColor: colorSegunSigno(resumen.utilidad) } },
         resumen.margen === null
           ? '—'
@@ -140,6 +141,33 @@ export function exportarResumenPdf(resumen) {
       footStyles: { fillColor: [235, 235, 235], textColor: 30 },
       didParseCell: (celda) => {
         if (celda.column.index >= 2) celda.cell.styles.halign = 'right';
+      },
+    });
+    y = doc.lastAutoTable.finalY;
+  }
+
+  y = escribirTitulo(doc, 'Pérdidas de inventario', y + 12);
+
+  if (resumen.perdidas.detalle.length === 0) {
+    escribirNota(doc, 'No hubo pérdidas de inventario este mes.', y + 4);
+    y += 4;
+  } else {
+    autoTable(doc, {
+      startY: y,
+      theme: 'striped',
+      head: [['Equipo', 'Motivo', 'Fecha', 'Monto']],
+      body: resumen.perdidas.detalle.map((perdida) => [
+        perdida.equipo,
+        etiquetasMotivoPerdida[perdida.motivo],
+        formatoFechaChile.format(new Date(perdida.fecha)),
+        formatearPesos(perdida.monto),
+      ]),
+      foot: [['Total', '', '', formatearPesos(resumen.perdidas.total)]],
+      showFoot: 'lastPage',
+      headStyles: { fillColor: [64, 64, 64] },
+      footStyles: { fillColor: [235, 235, 235], textColor: 30 },
+      didParseCell: (celda) => {
+        if (celda.column.index === 3) celda.cell.styles.halign = 'right';
       },
     });
     y = doc.lastAutoTable.finalY;
