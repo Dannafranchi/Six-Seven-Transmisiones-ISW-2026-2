@@ -7,7 +7,9 @@ import {
   ArrowRight,
   Boxes,
   Monitor,
+  PieChart,
   Receipt,
+  Trash2,
   TrendingDown,
   TrendingUp,
   WalletCards,
@@ -17,6 +19,8 @@ import { obtenerResumen } from '../services/resumen.api';
 import { obtenerEquipos } from '../services/equipos.api';
 import { obtenerKits } from '../services/kits.api';
 import { formatearPesos } from '../components/resumen/estadoResultados';
+import { obtenerUsuario } from '../utils/sesion';
+import { ACCESO } from '../utils/permisos';
 
 dayjs.locale('es');
 
@@ -26,6 +30,7 @@ const estiloTarjeta = {
   boxShadow: '0 2px 10px rgba(15,23,42,.06)',
 };
 
+// Igual que en el Sidebar: cada acceso dice qué roles lo pueden ver
 const accesosRapidos = [
   {
     title: 'Equipos',
@@ -34,6 +39,7 @@ const accesosRapidos = [
     icon: Monitor,
     color: '#3734e2',
     background: '#e6f4ff',
+    roles: ACCESO.inventario,
   },
   {
     title: 'Kits',
@@ -42,6 +48,16 @@ const accesosRapidos = [
     icon: Boxes,
     color: '#722ed1',
     background: '#f9f0ff',
+    roles: ACCESO.inventario,
+  },
+  {
+    title: 'Mermas',
+    description: 'Revisa pérdidas y reparaciones',
+    path: '/inventario/mermas',
+    icon: Trash2,
+    color: '#cf1322',
+    background: '#fff1f0',
+    roles: ACCESO.inventario,
   },
   {
     title: 'Gastos',
@@ -50,6 +66,16 @@ const accesosRapidos = [
     icon: Receipt,
     color: '#d46b08',
     background: '#fff7e6',
+    roles: ACCESO.finanzas,
+  },
+  {
+    title: 'Resumen',
+    description: 'Revisa la utilidad del mes',
+    path: '/finanzas/resumen',
+    icon: PieChart,
+    color: '#389e0d',
+    background: '#f6ffed',
+    roles: ACCESO.finanzas,
   },
 ];
 
@@ -61,28 +87,32 @@ const Inicio = () => {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
 
+  const usuario = obtenerUsuario();
+  const veFinanzas = ACCESO.finanzas.includes(usuario?.rol);
+  const veInventario = ACCESO.inventario.includes(usuario?.rol);
+
   const cargarInicio = useCallback(async () => {
     setCargando(true);
     setError(null);
 
-    const mesActual = dayjs().format('YYYY-MM');
-    const resultados = await Promise.allSettled([
-      obtenerResumen(mesActual),
-      obtenerEquipos(),
-      obtenerKits(),
-    ]);
-    const [resultadoResumen, resultadoEquipos, resultadoKits] = resultados;
+    // Solo se pide al backend lo que este rol tiene permitido ver
+    const pedidos = [];
+    if (veFinanzas) {
+      pedidos.push(obtenerResumen(dayjs().format('YYYY-MM')).then(setResumen));
+    }
+    if (veInventario) {
+      pedidos.push(obtenerEquipos().then(setEquipos));
+      pedidos.push(obtenerKits().then(setKits));
+    }
 
-    if (resultadoResumen.status === 'fulfilled') setResumen(resultadoResumen.value);
-    if (resultadoEquipos.status === 'fulfilled') setEquipos(resultadoEquipos.value);
-    if (resultadoKits.status === 'fulfilled') setKits(resultadoKits.value);
+    const resultados = await Promise.allSettled(pedidos);
 
-    if (resultados.every((resultado) => resultado.status === 'rejected')) {
+    if (resultados.length > 0 && resultados.every((resultado) => resultado.status === 'rejected')) {
       setError('No se pudo conectar con el servidor.');
     }
 
     setCargando(false);
-  }, []);
+  }, [veFinanzas, veInventario]);
 
   useEffect(() => {
     cargarInicio();
@@ -95,6 +125,8 @@ const Inicio = () => {
 
   const textoFecha = dayjs().format('dddd D [de] MMMM');
   const fechaActual = textoFecha.charAt(0).toUpperCase() + textoFecha.slice(1);
+
+  const accesosVisibles = accesosRapidos.filter((acceso) => acceso.roles.includes(usuario?.rol));
 
   const indicadores = [
     {
@@ -154,7 +186,7 @@ const Inicio = () => {
         }}
       >
         <Row gutter={[24, 16]} align="middle">
-          <Col xs={24} md={15}>
+          <Col xs={24} md={veFinanzas ? 15 : 24}>
             <Typography.Text style={{ color: 'rgba(255,255,255,.72)' }}>
               {fechaActual}
             </Typography.Text>
@@ -165,70 +197,75 @@ const Inicio = () => {
               ¡Todo el control de tus transmisiones, en un solo lugar!
             </Typography.Text>
           </Col>
-          <Col xs={24} md={9}>
-            <div
-              style={{
-                marginLeft: 'auto',
-                maxWidth: 360,
-                borderRadius: 12,
-                background: 'rgba(255,255,255,.12)',
-                border: '1px solid rgba(255,255,255,.18)',
-                padding: 18,
-                color: 'white',
-                backdropFilter: 'blur(8px)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ color: 'rgba(255,255,255,.72)' }}>Utilidad de este mes</span>
-                {utilidadPositiva ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
+
+          {veFinanzas && (
+            <Col xs={24} md={9}>
+              <div
+                style={{
+                  marginLeft: 'auto',
+                  maxWidth: 360,
+                  borderRadius: 12,
+                  background: 'rgba(255,255,255,.12)',
+                  border: '1px solid rgba(255,255,255,.18)',
+                  padding: 18,
+                  color: 'white',
+                  backdropFilter: 'blur(8px)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'rgba(255,255,255,.72)' }}>Utilidad de este mes</span>
+                  {utilidadPositiva ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
+                </div>
+                <div style={{ fontSize: 26, fontWeight: 700, marginTop: 6 }}>
+                  {cargando ? '—' : formatearPesos(utilidad)}
+                </div>
               </div>
-              <div style={{ fontSize: 26, fontWeight: 700, marginTop: 6 }}>
-                {cargando ? '—' : formatearPesos(utilidad)}
-              </div>
-            </div>
-          </Col>
+            </Col>
+          )}
         </Row>
       </Card>
 
-      <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
-        {indicadores.map((indicador) => {
-          const Icono = indicador.icono;
+      {veInventario && (
+        <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+          {indicadores.map((indicador) => {
+            const Icono = indicador.icono;
 
-          return (
-            <Col xs={24} sm={12} xl={6} key={indicador.titulo}>
-              <Card variant="borderless" style={estiloTarjeta}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div
-                    style={{
-                      padding: 10,
-                      borderRadius: 10,
-                      color: indicador.color,
-                      background: indicador.fondo,
-                    }}
-                  >
-                    <Icono size={22} />
-                  </div>
-                  <div>
-                    <Typography.Text type="secondary">{indicador.titulo}</Typography.Text>
-                    <div style={{ fontSize: 24, fontWeight: 700 }}>
-                      {cargando ? '—' : indicador.valor}
+            return (
+              <Col xs={24} sm={12} xl={6} key={indicador.titulo}>
+                <Card variant="borderless" style={estiloTarjeta}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div
+                      style={{
+                        padding: 10,
+                        borderRadius: 10,
+                        color: indicador.color,
+                        background: indicador.fondo,
+                      }}
+                    >
+                      <Icono size={22} />
+                    </div>
+                    <div>
+                      <Typography.Text type="secondary">{indicador.titulo}</Typography.Text>
+                      <div style={{ fontSize: 24, fontWeight: 700 }}>
+                        {cargando ? '—' : indicador.valor}
+                      </div>
                     </div>
                   </div>
-                </div>
-              </Card>
-            </Col>
-          );
-        })}
-      </Row>
+                </Card>
+              </Col>
+            );
+          })}
+        </Row>
+      )}
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} xl={15}>
+        <Col xs={24} xl={veFinanzas ? 15 : 24}>
           <Card title="Accesos rápidos" variant="borderless" style={estiloTarjeta}>
             {cargando ? (
               <Skeleton active paragraph={{ rows: 3 }} />
             ) : (
               <Row gutter={[12, 12]}>
-                {accesosRapidos.map((acceso) => {
+                {accesosVisibles.map((acceso) => {
                   const Icono = acceso.icon;
 
                   return (
@@ -277,52 +314,54 @@ const Inicio = () => {
           </Card>
         </Col>
 
-        <Col xs={24} xl={9}>
-          <Card
-            title="Resumen financiero"
-            variant="borderless"
-            style={estiloTarjeta}
-            extra={
-              <button
-                type="button"
-                onClick={() => navigate('/finanzas/resumen')}
-                style={{ border: 0, background: 'transparent', color: '#1677ff', cursor: 'pointer' }}
-              >
-                Ver detalle
-              </button>
-            }
-          >
-            {cargando ? (
-              <Skeleton active paragraph={{ rows: 3 }} />
-            ) : resumen ? (
-              <div style={{ display: 'grid', gap: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography.Text type="secondary">Ingresos</Typography.Text>
-                  <strong>{formatearPesos(resumen.ingresos.total)}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography.Text type="secondary">Costos y gastos</Typography.Text>
-                  <strong>{formatearPesos(resumen.costos.total + resumen.gastosGenerales.total)}</strong>
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    borderTop: '1px solid #f0f0f0',
-                    paddingTop: 12,
-                  }}
+        {veFinanzas && (
+          <Col xs={24} xl={9}>
+            <Card
+              title="Resumen financiero"
+              variant="borderless"
+              style={estiloTarjeta}
+              extra={
+                <button
+                  type="button"
+                  onClick={() => navigate('/finanzas/resumen')}
+                  style={{ border: 0, background: 'transparent', color: '#1677ff', cursor: 'pointer' }}
                 >
-                  <Typography.Text strong>Utilidad</Typography.Text>
-                  <strong style={{ color: utilidadPositiva ? '#389e0d' : '#cf1322' }}>
-                    {formatearPesos(utilidad)}
-                  </strong>
+                  Ver detalle
+                </button>
+              }
+            >
+              {cargando ? (
+                <Skeleton active paragraph={{ rows: 3 }} />
+              ) : resumen ? (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <Typography.Text type="secondary">Ingresos</Typography.Text>
+                    <strong>{formatearPesos(resumen.ingresos.total)}</strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <Typography.Text type="secondary">Costos y gastos</Typography.Text>
+                    <strong>{formatearPesos(resumen.costos.total + resumen.gastosGenerales.total)}</strong>
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      borderTop: '1px solid #f0f0f0',
+                      paddingTop: 12,
+                    }}
+                  >
+                    <Typography.Text strong>Utilidad</Typography.Text>
+                    <strong style={{ color: utilidadPositiva ? '#389e0d' : '#cf1322' }}>
+                      {formatearPesos(utilidad)}
+                    </strong>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <Typography.Text type="secondary">No hay datos financieros disponibles.</Typography.Text>
-            )}
-          </Card>
-        </Col>
+              ) : (
+                <Typography.Text type="secondary">No hay datos financieros disponibles.</Typography.Text>
+              )}
+            </Card>
+          </Col>
+        )}
       </Row>
     </div>
   );

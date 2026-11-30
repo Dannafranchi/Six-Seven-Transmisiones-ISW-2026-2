@@ -4,7 +4,7 @@ import { Button, Menu } from 'antd';
 import { 
   CircleDollarSign, PieChart,
   Calendar, Package, Handshake, Users, 
-  Home, Monitor, Trash2, Tag, UserCheck, CreditCard, Receipt, Boxes, LogOut
+  Home, Monitor, Trash2, Tag, UserCheck, CreditCard, Receipt, Boxes, LogOut, UserCog
 } from 'lucide-react';
 import { obtenerUsuario, cerrarSesion } from '../../utils/sesion';
 import { ACCESO } from '../../utils/permisos';
@@ -67,6 +67,12 @@ const Sidebar = () => {
         { key: '/finanzas/gastos', label: 'Gastos Operativos', icon: <Receipt size={16} /> },
         { key: '/finanzas/resumen', label: 'Resumen Mensual', icon: <PieChart size={16} /> },
       ],
+    },
+    {
+      key: '/usuarios',
+      label: 'Usuarios',
+      icon: <UserCog size={18} />,
+      roles: ACCESO.soloAdministrador,
     },
   ];
 

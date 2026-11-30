@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const prisma = require('../config/prisma');
+
 const datosPublicos = {
   id: true,
   name: true,

@@ -5,7 +5,7 @@ import PermitirRoles from './components/ui/PermitirRoles';
 import { ACCESO } from './utils/permisos';
 import { 
   Agenda, ControlPagos, GastosOperativos, Equipos, Inicio, 
-  Kits, Login, Marcas, Mermas, Resumen, TrabajadoresCargos 
+  Kits, Login, Marcas, Mermas, Resumen, TrabajadoresCargos, Usuarios 
 } from './pages';
 
 
@@ -25,6 +25,7 @@ function App() {
             <Route path="personal/trabajadores-cargos" element={<TrabajadoresCargos />} />
             <Route path="personal/control-pagos" element={<ControlPagos />} />
             <Route path="auspicios/marcas" element={<Marcas />} />
+            <Route path="usuarios" element={<Usuarios />} />
           </Route>
 
           <Route element={<PermitirRoles roles={ACCESO.inventario} />}>

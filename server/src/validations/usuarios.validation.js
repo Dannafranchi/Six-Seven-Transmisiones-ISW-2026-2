@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { RolUsuario } = require('@prisma/client');
+const rolesAsignables = [RolUsuario.CONTADOR, RolUsuario.TECNICO];
 
 const usuarioSchema = z.object({
   name: z
@@ -14,8 +15,8 @@ const usuarioSchema = z.object({
   password: z
     .string({ error: 'La contraseña es obligatoria.' })
     .min(5, 'La contraseña debe tener al menos 5 caracteres.'),
-  rol: z.enum(Object.values(RolUsuario), {
-    error: 'Selecciona un rol válido.',
+    rol: z.enum(rolesAsignables, {
+    error: 'Solo puedes crear usuarios con rol Contador o Técnico.',
   }),
 }).strict();
 

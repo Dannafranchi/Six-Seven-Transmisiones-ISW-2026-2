@@ -9,3 +9,4 @@ export { default as Mermas } from './Mermas';
 export { default as Resumen } from './Resumen';
 export { default as TrabajadoresCargos } from './TrabajadoresCargos';
 export { default as Login } from './Login';
+export { default as Usuarios } from './Usuarios';
