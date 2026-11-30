@@ -12,8 +12,11 @@ const equiposRouter = require('./routes/equipos.routes');
 const kitsRouter = require('./routes/kits.routes');
 const mermasRouter = require('./routes/mermas.routes');
 
+const usuariosRouter = require('./routes/usuarios.routes');
+
 const accesoFinanzas = [verificarToken, permitirRoles('ADMINISTRADOR', 'CONTADOR')];
 const accesoInventario = [verificarToken, permitirRoles('ADMINISTRADOR', 'TECNICO')];
+const accesoAdministrador = [verificarToken, permitirRoles('ADMINISTRADOR')];
 
 const app = express();
 
@@ -30,5 +33,7 @@ app.use('/api/comprobantes', express.static(CARPETA_COMPROBANTES));
 app.use('/api/equipos', accesoInventario, equiposRouter);
 app.use('/api/kits', accesoInventario, kitsRouter);
 app.use('/api/mermas', accesoInventario, mermasRouter);
+
+app.use('/api/usuarios', accesoAdministrador, usuariosRouter);
 
 module.exports = app;
